@@ -25,7 +25,7 @@
 /   3: f_lseek() function is removed in addition to 2. */
 
 
-#define FF_USE_FIND		0
+#define FF_USE_FIND		1
 /* This option switches filtered directory read functions, f_findfirst() and
 /  f_findnext(). (0:Disable, 1:Enable 2:Enable with matching altname[] too) */
 
@@ -166,7 +166,7 @@
 / Drive/Volume Configurations
 /---------------------------------------------------------------------------*/
 
-#define FF_VOLUMES		1   /* ж╖Ёж2╦Ж╢еел */
+#define FF_VOLUMES		1   /* ж╖О©╫О©╫2О©╫О©╫О©╫О©╫О©╫О©╫ */
 /* Number of volumes (logical drives) to be used. (1-10) */
 
 

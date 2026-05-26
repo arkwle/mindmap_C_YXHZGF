@@ -1,0 +1,22 @@
+# 编译产物
+Objects/
+Listings/
+*.axf
+*.htm
+*.dep
+*.bak
+*.d
+*.o
+*.crf
+*.iex
+
+# Keil 用户界面文件
+*.uvguix.*
+
+# 系统文件
+Thumbs.db
+.DS_Store
+
+# SOLO 工作目录
+.claude/
+.trae/

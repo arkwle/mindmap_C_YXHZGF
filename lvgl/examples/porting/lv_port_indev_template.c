@@ -232,13 +232,13 @@ static void touchpad_get_xy(lv_coord_t * x, lv_coord_t * y)
  * -----------------*/
 
 /*Initialize your mouse*/
-static void mouse_init(void)
+static void __attribute__((unused)) mouse_init(void)
 {
     /*Your code comes here*/
 }
 
 /*Will be called by the library to read the mouse*/
-static void mouse_read(lv_indev_drv_t * indev_drv, lv_indev_data_t * data)
+static void __attribute__((unused)) mouse_read(lv_indev_drv_t * indev_drv, lv_indev_data_t * data)
 {
     /*Get the current x and y coordinates*/
     mouse_get_xy(&data->point.x, &data->point.y);
@@ -274,13 +274,13 @@ static void mouse_get_xy(lv_coord_t * x, lv_coord_t * y)
  * -----------------*/
 
 /*Initialize your keypad*/
-static void keypad_init(void)
+static void __attribute__((unused)) keypad_init(void)
 {
     /*Your code comes here*/
 }
 
-/*Will be called by the library to read the mouse*/
-static void keypad_read(lv_indev_drv_t * indev_drv, lv_indev_data_t * data)
+/*Will be called by the library to read the keypad*/
+static void __attribute__((unused)) keypad_read(lv_indev_drv_t * indev_drv, lv_indev_data_t * data)
 {
     static uint32_t last_key = 0;
 
@@ -333,13 +333,13 @@ static uint32_t keypad_get_key(void)
  * -----------------*/
 
 /*Initialize your keypad*/
-static void encoder_init(void)
+static void __attribute__((unused)) encoder_init(void)
 {
     /*Your code comes here*/
 }
 
 /*Will be called by the library to read the encoder*/
-static void encoder_read(lv_indev_drv_t * indev_drv, lv_indev_data_t * data)
+static void __attribute__((unused)) encoder_read(lv_indev_drv_t * indev_drv, lv_indev_data_t * data)
 {
 
     data->enc_diff = encoder_diff;
@@ -361,13 +361,13 @@ static void encoder_handler(void)
  * -----------------*/
 
 /*Initialize your buttons*/
-static void button_init(void)
+static void __attribute__((unused)) button_init(void)
 {
     /*Your code comes here*/
 }
 
 /*Will be called by the library to read the button*/
-static void button_read(lv_indev_drv_t * indev_drv, lv_indev_data_t * data)
+static void __attribute__((unused)) button_read(lv_indev_drv_t * indev_drv, lv_indev_data_t * data)
 {
 
     static uint8_t last_btn = 0;

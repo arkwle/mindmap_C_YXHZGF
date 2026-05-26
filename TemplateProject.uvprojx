@@ -314,7 +314,7 @@
           </ArmAdsMisc>
           <Cads>
             <interw>1</interw>
-            <Optim>2</Optim>
+            <Optim>1</Optim>
             <oTime>0</oTime>
             <SplitLS>0</SplitLS>
             <OneElfS>1</OneElfS>
@@ -430,6 +430,11 @@
               <FilePath>.\call_back.c</FilePath>
             </File>
             <File>
+              <FileName>safety_protection.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\safety_protection.c</FilePath>
+            </File>
+            <File>
               <FileName>node_struct.c</FileName>
               <FileType>1</FileType>
               <FilePath>.\node_struct.c</FilePath>
@@ -443,6 +448,11 @@
               <FileName>mindset.h</FileName>
               <FileType>5</FileType>
               <FilePath>.\mindset.h</FilePath>
+            </File>
+            <File>
+              <FileName>structure_diagram.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\structure_diagram.c</FilePath>
             </File>
           </Files>
         </Group>
@@ -668,6 +678,11 @@
               <FileName>lv_theme.c</FileName>
               <FileType>1</FileType>
               <FilePath>.\lvgl\src\core\lv_theme.c</FilePath>
+            </File>
+            <File>
+              <FileName>lv_ime_pinyin.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\lvgl\src\core\lv_ime_pinyin.c</FilePath>
             </File>
           </Files>
         </Group>
@@ -1174,16 +1189,6 @@
               <FileType>1</FileType>
               <FilePath>.\lvgl\src\extra\lv_extra.c</FilePath>
             </File>
-            <File>
-              <FileName>lv_ime_pinyin.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>.\lvgl\src\extra\others\ime\lv_ime_pinyin.c</FilePath>
-            </File>
-            <File>
-              <FileName>lv_ime_pinyin.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>.\lvgl\src\extra\others\ime\lv_ime_pinyin.h</FilePath>
-            </File>
           </Files>
         </Group>
         <Group>
@@ -1573,6 +1578,9 @@
               <FilePath>.\lvgl\src\widgets\lv_textarea.c</FilePath>
             </File>
           </Files>
+        </Group>
+        <Group>
+          <GroupName>New Group</GroupName>
         </Group>
       </Groups>
     </Target>

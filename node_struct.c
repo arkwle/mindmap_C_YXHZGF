@@ -56,11 +56,11 @@ void image_long_press_cb(lv_event_t *e);
 void image_delete_cb(lv_event_t *e);
 void image_confirm_cb(lv_event_t *e);
 void image_cancel_edit_cb(lv_event_t *e);
-void image_zoom_in_btn_cb(lv_event_t *e);
-void image_zoom_out_btn_cb(lv_event_t *e);
 void cleanup_image_edit(void);
 void export_canvas_cb(lv_event_t *e);
 static void mindmap_line_label_click_cb(lv_event_t *e);
+// 【请勿删除】连线标签长按删除回调声明，暂未启用
+//static void mindmap_line_label_long_press_cb(lv_event_t *e);
 static void mindmap_label_timer_cb(lv_timer_t *t);
 void save_project_cb(lv_event_t *e);
 
@@ -85,7 +85,6 @@ uint16_t delta(uint16_t x, uint16_t y){
 void node_click_cb(lv_event_t *e) {
     Node *node = (Node *)lv_event_get_user_data(e);
     if (!node) return;
-    
     // 检查是否是长按事件（如果是长按事件，不处理点击）
     static uint32_t press_start_time = 0;
 	  static uint16_t start_x, start_y;
@@ -129,23 +128,34 @@ void node_click_cb(lv_event_t *e) {
         if (click_count >= 2) {
             // 保存当前编辑节点
             
-            // 获取当前活动屏幕
-					  //structure_screen 待修改
+            // 获取当前活动屏幕（模仿结构框图设计，动态获取屏幕）
+            lv_obj_t *current_screen = lv_scr_act();
             
-					
-					
             // 创建文本框
             if (!editing_textarea) {
-                editing_textarea = lv_textarea_create(thinking_screen);
+                editing_textarea = lv_textarea_create(current_screen);
+            }
+            // 确保文本框在当前屏幕（切换界面后可能被移到其他屏幕）
+            if (lv_obj_get_parent(editing_textarea) != current_screen) {
+                lv_obj_set_parent(editing_textarea, current_screen);
             }
 						lv_obj_clear_flag(editing_textarea, LV_OBJ_FLAG_HIDDEN);
-						lv_obj_set_pos(editing_textarea, node->x - lv_obj_get_width(node->node) / 2, node->y - lv_obj_get_height(node->node) / 2 * 3);
-					  lv_obj_set_size(editing_textarea, lv_obj_get_width(node->node), lv_obj_get_height(node->node));
+						// 文本框固定在屏幕上半部分中心，宽400
+						lv_obj_set_size(editing_textarea, 400, 60);
+						int screen_w = lv_disp_get_hor_res(NULL);
+						lv_obj_set_pos(editing_textarea, (screen_w - 400) / 2, 30);
             // 设置文本框位置和内容
             lv_textarea_set_text(editing_textarea, lv_label_get_text(node->label));
 						lv_obj_set_style_text_font(editing_textarea, &chinese_font_24, 0);
 						
-            						lv_keyboard_set_textarea(thinking_keyboard, editing_textarea);
+            // 确保键盘和输入法在当前屏幕
+            lv_keyboard_set_textarea(thinking_keyboard, editing_textarea);
+            if (lv_obj_get_parent(thinking_keyboard) != current_screen) {
+                lv_obj_set_parent(thinking_keyboard, current_screen);
+            }
+            if (thinking_pinyin_ime && lv_obj_get_parent(thinking_pinyin_ime) != current_screen) {
+                lv_obj_set_parent(thinking_pinyin_ime, current_screen);
+            }
 						lv_obj_clear_flag(thinking_keyboard, LV_OBJ_FLAG_HIDDEN);
 						lv_obj_clear_flag(thinking_pinyin_ime, LV_OBJ_FLAG_HIDDEN);
 
@@ -169,82 +179,42 @@ void node_click_cb(lv_event_t *e) {
 }
 
 void timer_click_event(lv_timer_t * timer){
-    // 先清理定时器引用和点击计数（无论后续操作是否成功）
     timer_click = NULL;
-    click_count = 0;
-    
+	  click_count = 0;
+	
     Node *node = timer->user_data;
     if (!node) {
-        lv_timer_del(timer);
+			  lv_timer_del(timer);
         return;
     }
-    
-    // 防护检查（不阻止状态清理）
-    if (!safety_check_operation(ZONE_THINKING)) {
-        lv_timer_del(timer);
-        return;
-    }
-    safety_start_operation();
     
 	  // 单击事件：创建子节点
-    // 计算子节点位置，考虑当前缩放比例
-    int child_x = node->x + (int)(HORIZONTAL_SPACING * current_scale);
-    int child_y = node->y - (int)((node->child_count * VERTICAL_SPACING / 2) * current_scale) + (int)((node->child_count * VERTICAL_SPACING) * current_scale);
-            
+    int child_x = node->x + HORIZONTAL_SPACING;
+    int child_y = node->y - (node->child_count * VERTICAL_SPACING / 2) + (node->child_count * VERTICAL_SPACING);
+    
     // 创建子节点
     char text[20];
-    sprintf(text, "子节点%d", node->child_count + 1);
+    sprintf(text, "子节点");
     Node *child = create_node(mindmap_container, child_x, child_y, text, node->level + 1, node);
             
     if (child) {
-        // 检查是否需要扩展子节点数组
-        if (node->child_count >= node->children_capacity) {
-            // 扩展容量为原来的2倍
-            int new_capacity = node->children_capacity * 2;
-            Node **new_children = (Node **)sdram_malloc(new_capacity * sizeof(Node *));
-            lv_obj_t **new_child_lines = (lv_obj_t **)sdram_malloc(new_capacity * sizeof(lv_obj_t *));
-            lv_obj_t **new_child_line_labels = (lv_obj_t **)sdram_malloc(new_capacity * sizeof(lv_obj_t *));
-
-            // 复制现有数据
-            for (int i = 0; i < node->child_count; i++) {
-                new_children[i] = node->children[i];
-                new_child_lines[i] = node->child_lines[i];
-                new_child_line_labels[i] = node->child_line_labels[i];
-            }
-
-            // 初始化新分配的空间
-            for (int i = node->child_count; i < new_capacity; i++) {
-                new_children[i] = NULL;
-                new_child_lines[i] = NULL;
-                new_child_line_labels[i] = NULL;
-            }
-
-            // 释放旧数组并更新指针
-            sdram_free(node->children);
-            sdram_free(node->child_lines);
-            sdram_free(node->child_line_labels);
-            node->children = new_children;
-            node->child_lines = new_child_lines;
-            node->child_line_labels = new_child_line_labels;
-            node->children_capacity = new_capacity;
-        }
-
         int index = node->child_count;
-        node->children[index] = child;
         node->child_count++;
+        (void)index; // 虚拟引用，消除warning
 
         // 绘制连线并保存（含中点标签）
-        node->child_lines[index] = draw_connection(mindmap_container, node->x, node->y, child->x, child->y, &node->child_line_labels[index], NULL);
-        child->parent_line = node->child_lines[index];
-        // 设置子节点的父连线标签
-        child->parent_line_label = node->child_line_labels[index];
+        draw_connection(node, child);
         // 为子节点的父连线标签添加双击事件
-        if (node->child_line_labels[index]) {
-            lv_obj_add_event_cb(node->child_line_labels[index], mindmap_line_label_click_cb, LV_EVENT_CLICKED, child);
+        if (child->father_label) {
+            lv_obj_add_event_cb(child->father_label, mindmap_line_label_click_cb, LV_EVENT_CLICKED, child);
+            // 【请勿删除】连线标签长按删除事件注册，暂未启用
+            //lv_obj_add_event_cb(child->father_label, mindmap_line_label_long_press_cb, LV_EVENT_LONG_PRESSED, child);
         }
     }
+		
+		lv_timer_del(timer);
+		
     
-    lv_timer_del(timer);
     safety_end_operation();
 }
 
@@ -252,7 +222,7 @@ void timer_click_event(lv_timer_t * timer){
 void node_drag_start_cb(lv_event_t *e) {
     Node *node = (Node *)lv_event_get_user_data(e);
     if (!node) return;
-    
+    lv_obj_clear_flag(mindmap_container, LV_OBJ_FLAG_SCROLLABLE);
     node_dragging = true;
     
     // 获取触摸位置
@@ -275,8 +245,8 @@ void node_long_press_cb(lv_event_t *e) {
     
     // 创建一个容器来容纳按钮
     lv_obj_t *btn_container = lv_obj_create(mindmap_container);
-    lv_obj_set_size(btn_container, 350, 80);
-    lv_obj_set_x(btn_container, node->x - 175);
+    lv_obj_set_size(btn_container, 390, 80);
+    lv_obj_set_x(btn_container, node->x - 195);
 	  lv_obj_set_y(btn_container, node->y - 110);
     lv_obj_set_style_bg_color(btn_container, lv_color_hex(0xFFFFFF), 0);
     lv_obj_set_style_border_width(btn_container, 2, 0);
@@ -310,7 +280,7 @@ void node_long_press_cb(lv_event_t *e) {
 void node_drag_end_cb(lv_event_t *e) {
     Node *node = (Node *)lv_event_get_user_data(e);
     if (!node) return;
-    
+    lv_obj_add_flag(mindmap_container, LV_OBJ_FLAG_SCROLLABLE);
     node_dragging = false;
 }
 
@@ -357,67 +327,41 @@ void delete_node(Node *node) {
     if (!node) return;
     
     // 后序递归删除所有子节点 - 使用临时变量保存child_count
-    int temp_child_count = node->child_count;
-    for (int i = temp_child_count - 1; i >= 0; i--) {
-    if (node->children[i]) {
-        delete_node(node->children[i]);
-        node->children[i] = NULL;
-    }
-}
+    for (Node *now = node->first_child; now != NULL; now = now->next_brother) {
+				delete_node(now);
+		}
     
     // 从父节点中移除
-    if (node->parent) {
-        for (int i = 0; i < node->parent->child_count; i++) {
-            if (node->parent->children[i] == node) {
-                // 移动后面的子节点向前
-                for (int j = i; j < node->parent->child_count - 1; j++) {
-                    node->parent->children[j] = node->parent->children[j + 1];
-                    node->parent->child_lines[j] = node->parent->child_lines[j + 1];
-                    node->parent->child_line_labels[j] = node->parent->child_line_labels[j + 1];
-                }
-                // 清空最后一个位置的指针，避免残留无效指针
-                node->parent->children[node->parent->child_count - 1] = NULL;
-                node->parent->child_lines[node->parent->child_count - 1] = NULL;
-                node->parent->child_line_labels[node->parent->child_count - 1] = NULL;
-                node->parent->child_count--;
-                break;
+    if (node->father) {
+			  Node *pre = NULL;
+        for (Node *now = node->father->first_child; now != NULL; now = now->next_brother) {
+            if (now == node) {
+							  if(now == node->father->first_child){
+									  node->father->first_child = now->next_brother;
+									  if(now == node->father->last_child){
+												node->father->last_child = pre;
+										}
+										break;
+								}
+								if(now == node->father->last_child){
+									  node->father->last_child = pre;
+									  break;
+								}
+								pre->next_brother = now->next_brother;
+								break;
             }
+						pre = now;
         }
     }
 
     // 删除连线和标签
-    if (node->parent_line) {
-        lv_obj_del_async(node->parent_line);
-        node->parent_line = NULL;
+    if (node->father_line) {
+        lv_obj_del_async(node->father_line);
+        node->father_line = NULL;
     }
-    if (node->parent_line_label) {
-        lv_obj_del_async(node->parent_line_label);
-        node->parent_line_label = NULL;
-    }
-
-    for (int i = 0; i < temp_child_count; i++) {
-        if (node->child_lines[i]) {
-            lv_obj_del_async(node->child_lines[i]);
-            node->child_lines[i] = NULL;
-        }
-        if (node->child_line_labels[i]) {
-            lv_obj_del_async(node->child_line_labels[i]);
-            node->child_line_labels[i] = NULL;
-        }
-    }
-
-    // 释放动态分配的数组内存
-    if (node->children) {
-        sdram_free(node->children);
-        node->children = NULL;
-    }
-    if (node->child_lines) {
-        sdram_free(node->child_lines);
-        node->child_lines = NULL;
-    }
-    if (node->child_line_labels) {
-        sdram_free(node->child_line_labels);
-        node->child_line_labels = NULL;
+    if (node->father_label) {
+        lv_obj_del_async(node->father_label);
+        node->father_label = NULL;
     }
     
     // 删除节点对象，并设置删除回调
@@ -876,6 +820,7 @@ void cleanup_image_edit(void) {
 static bool image_dragging = false;
 static int image_drag_start_x = 0;
 static int image_drag_start_y = 0;
+static int image_touch_start_x = 0, image_touch_start_y = 0; // 长按检测用，不被拖动覆写
 static bool delete_menu_showing = false;
 
 // 图片拖动开始回调
@@ -895,6 +840,9 @@ void image_drag_start_cb(lv_event_t *e) {
         lv_indev_get_point(indev, &point);
         image_drag_start_x = point.x;
         image_drag_start_y = point.y;
+        // 记录初始触摸位置（长按检测用，不被拖动覆写）
+        image_touch_start_x = point.x;
+        image_touch_start_y = point.y;
     }
 }
 
@@ -942,6 +890,15 @@ void image_drag_end_cb(lv_event_t *e) {
 void image_long_press_cb(lv_event_t *e) {
     // 如果已经在显示删除菜单，不重复显示
     if (delete_menu_showing) return;
+    // 检查触摸是否移动过大（区分长按和拖动）
+    lv_indev_t *indev = lv_event_get_indev(e);
+    if (indev) {
+        lv_point_t point;
+        lv_indev_get_point(indev, &point);
+        int move_x = abs(point.x - image_touch_start_x);
+        int move_y = abs(point.y - image_touch_start_y);
+        if (move_x > 10 || move_y > 10) return; // 移动超过10px，视为拖动而非长按
+    }
     
     lv_obj_t *img = lv_event_get_target(e);
     if (!img) return;
@@ -953,16 +910,14 @@ void image_long_press_cb(lv_event_t *e) {
     
     // 创建一个容器来容纳按钮
     lv_obj_t *btn_container = lv_obj_create(mindmap_container);
-    lv_obj_set_size(btn_container, 350, 80);
-    
-    // 获取图片位置
+    lv_obj_set_size(btn_container, 390, 80);
     int img_x = lv_obj_get_x(img);
     int img_y = lv_obj_get_y(img);
     int img_width = lv_obj_get_width(img);
     int img_height = lv_obj_get_height(img);
     
     // 设置按钮容器位置
-    lv_obj_set_x(btn_container, img_x + img_width / 2 - 175);
+    lv_obj_set_x(btn_container, img_x + img_width / 2 - 195);
     lv_obj_set_y(btn_container, img_y - 110);
     lv_obj_set_style_bg_color(btn_container, lv_color_hex(0xFFFFFF), 0);
     lv_obj_set_style_border_width(btn_container, 2, 0);
@@ -1116,13 +1071,13 @@ static void mindmap_line_label_click_cb(lv_event_t *e) {
 
     if (code == LV_EVENT_CLICKED) {
         // 防止重复进入编辑状态
-        if (editing_line_label && editing_line_label == node->parent_line_label) return;
+        if (editing_line_label && editing_line_label == node->father_label) return;
 
         // 如果点击的是不同的标签，重置计数
         static lv_obj_t *last_clicked_label = NULL;
-        if (node->parent_line_label != last_clicked_label) {
+        if (node->father_label != last_clicked_label) {
             line_label_click_count = 0;
-            last_clicked_label = node->parent_line_label;
+            last_clicked_label = node->father_label;
         }
 
         line_label_click_count++;
@@ -1137,28 +1092,38 @@ static void mindmap_line_label_click_cb(lv_event_t *e) {
                 line_label_click_timer = NULL;
             }
 
-            if (!node->parent_line_label) return;
+            if (!node->father_label) return;
 
-            editing_line_label = node->parent_line_label;
+            editing_line_label = node->father_label;
             editing_line_label_node = node;
 
-            // 显示文本框编辑
+            // 显示文本框编辑（模仿结构框图设计，动态获取屏幕）
+            lv_obj_t *current_screen = lv_scr_act();
             if (!editing_textarea) {
-                editing_textarea = lv_textarea_create(thinking_screen);
+                editing_textarea = lv_textarea_create(current_screen);
+            }
+            // 确保文本框在当前屏幕（切换界面后可能被移到其他屏幕）
+            if (lv_obj_get_parent(editing_textarea) != current_screen) {
+                lv_obj_set_parent(editing_textarea, current_screen);
             }
             // 移除之前可能附加的组件编辑事件回调
             lv_obj_clear_flag(editing_textarea, LV_OBJ_FLAG_HIDDEN);
+            // 文本框固定在屏幕上半部分中心，宽400
+            lv_obj_set_size(editing_textarea, 400, 50);
+            int screen_w = lv_disp_get_hor_res(NULL);
+            lv_obj_set_pos(editing_textarea, (screen_w - 400) / 2, 30);
 
-            // 获取标签位置
-            int lx = lv_obj_get_x(node->parent_line_label);
-            int ly = lv_obj_get_y(node->parent_line_label);
-            lv_obj_set_pos(editing_textarea, lx - 60, ly - 20);
-
-            lv_textarea_set_text(editing_textarea, lv_label_get_text(node->parent_line_label));
+            lv_textarea_set_text(editing_textarea, lv_label_get_text(node->father_label));
             lv_obj_set_style_text_font(editing_textarea, &chinese_font_24, 0);
 
-            // 显示键盘（已关联中文输入法）
+            // 确保键盘和输入法在当前屏幕
             lv_keyboard_set_textarea(thinking_keyboard, editing_textarea);
+            if (lv_obj_get_parent(thinking_keyboard) != current_screen) {
+                lv_obj_set_parent(thinking_keyboard, current_screen);
+            }
+            if (thinking_pinyin_ime && lv_obj_get_parent(thinking_pinyin_ime) != current_screen) {
+                lv_obj_set_parent(thinking_pinyin_ime, current_screen);
+            }
             lv_obj_clear_flag(thinking_keyboard, LV_OBJ_FLAG_HIDDEN);
             lv_obj_clear_flag(thinking_pinyin_ime, LV_OBJ_FLAG_HIDDEN);
             lv_obj_add_state(editing_textarea, LV_STATE_FOCUSED);
@@ -1166,9 +1131,62 @@ static void mindmap_line_label_click_cb(lv_event_t *e) {
     }
 }
 
+// 【请勿删除】连线标签长按删除功能，暂未启用，后续需要时取消注释即可
+/*
+// 连线标签删除按钮回调
+static void mindmap_line_delete_btn_cb(lv_event_t *e) {
+    Node *n = (Node *)lv_event_get_user_data(e);
+    if (!n) return;
+    // 删除连线和标签
+    if (n->father_line) { lv_obj_del_async(n->father_line); n->father_line = NULL; }
+    if (n->father_label) { lv_obj_del_async(n->father_label); n->father_label = NULL; }
+    // 删除菜单容器
+    lv_obj_t *btn = lv_event_get_target(e);
+    if (btn) { lv_obj_t *p = lv_obj_get_parent(btn); if (p) lv_obj_del_async(p); }
+}
+
+// 连线标签长按删除回调
+static void mindmap_line_label_long_press_cb(lv_event_t *e) {
+    Node *node = (Node *)lv_event_get_user_data(e);
+    if (!node || !node->father_label || !node->father_line) return;
+    
+    // 获取标签位置
+    int lx = lv_obj_get_x(node->father_label);
+    int ly = lv_obj_get_y(node->father_label);
+    
+    // 创建删除菜单容器
+    lv_obj_t *btn_container = lv_obj_create(mindmap_container);
+    lv_obj_set_size(btn_container, 330, 60);
+    lv_obj_set_pos(btn_container, lx - 165, ly - 80);
+    lv_obj_set_style_bg_color(btn_container, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_border_width(btn_container, 2, 0);
+    lv_obj_set_style_border_color(btn_container, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_radius(btn_container, 10, 0);
+    lv_obj_add_flag(btn_container, LV_OBJ_FLAG_CLICKABLE);
+    
+    lv_obj_t *del_btn = lv_btn_create(btn_container);
+    lv_obj_set_size(del_btn, 140, 45);
+    lv_obj_align(del_btn, LV_ALIGN_LEFT_MID, 15, 0);
+    lv_obj_t *dl = lv_label_create(del_btn);
+    lv_label_set_text(dl, "删除连线");
+    lv_obj_set_style_text_font(dl, &chinese_font_24, 0);
+    lv_obj_center(dl);
+    lv_obj_add_event_cb(del_btn, mindmap_line_delete_btn_cb, LV_EVENT_CLICKED, node);
+    
+    lv_obj_t *cancel_btn = lv_btn_create(btn_container);
+    lv_obj_set_size(cancel_btn, 140, 45);
+    lv_obj_align(cancel_btn, LV_ALIGN_RIGHT_MID, -15, 0);
+    lv_obj_t *cl = lv_label_create(cancel_btn);
+    lv_label_set_text(cl, "取消");
+    lv_obj_set_style_text_font(cl, &chinese_font_24, 0);
+    lv_obj_center(cl);
+    lv_obj_add_event_cb(cancel_btn, cancel_button_cb, LV_EVENT_CLICKED, NULL);
+}
+*/
+
 // 绘制连线（含中点标签）
 // label_text: 标签初始文本，为NULL时使用默认"..."
-lv_obj_t *draw_connection(lv_obj_t *parent, int x1, int y1, int x2, int y2, lv_obj_t **label_out, const char *label_text) {
+void draw_connection(Node *fa, Node *ch) {
     static lv_style_t line_style;
     static int style_init = 0;
     if (!style_init) {
@@ -1178,25 +1196,23 @@ lv_obj_t *draw_connection(lv_obj_t *parent, int x1, int y1, int x2, int y2, lv_o
         style_init = 1;
     }
 
-    lv_obj_t *line = lv_line_create(parent);
+    lv_obj_t *line = lv_line_create(mindmap_container);
+		lv_obj_add_style(line, &line_style, 0);
+    lv_obj_set_style_line_width(line, 2, 0);
+		lv_obj_move_to_index(line, 0);
+		
+		ch->father_line = line;
+		
     // 动态分配内存来保存点数据，这样不会被释放
-    lv_point_t *points = (lv_point_t *)sdram_malloc(2 * sizeof(lv_point_t));
-    points[0].x = x1;
-    points[0].y = y1;
-    points[1].x = x2;
-    points[1].y = y2;
-    lv_line_set_points(line, points, 2);
-    lv_obj_add_style(line, &line_style, 0);
-    // 根据当前缩放比例设置连线宽度
-    int scaled_line_width = (int)(2 * current_scale);
-    if (scaled_line_width < 1) scaled_line_width = 1;
-    lv_obj_set_style_line_width(line, scaled_line_width, 0);
-    // 将连线移到最底层，这样节点会显示在连线上方
-    lv_obj_move_to_index(line, 0);
+    ch->points[0].x = fa->x;
+    ch->points[0].y = fa->y;
+    ch->points[1].x = ch->x;
+    ch->points[1].y = ch->y;
+    lv_line_set_points(ch->father_line, ch->points, 2);
 
     // 创建中点标签
-    lv_obj_t *label = lv_label_create(parent);
-    lv_label_set_text(label, (label_text && label_text[0]) ? label_text : "...");
+    lv_obj_t *label = lv_label_create(mindmap_container);
+    lv_label_set_text(label, "...");
     // 设置字体和文字颜色（确保中文文本正常显示）
     lv_obj_set_style_text_font(label, &chinese_font_24, 0);
     lv_obj_set_style_text_color(label, lv_color_hex(0x000000), 0);
@@ -1207,105 +1223,47 @@ lv_obj_t *draw_connection(lv_obj_t *parent, int x1, int y1, int x2, int y2, lv_o
     // 可点击
     lv_obj_add_flag(label, LV_OBJ_FLAG_CLICKABLE);
     // 设置标签位置到连线中心（考虑标签自身尺寸）
-    int mid_x = (x1 + x2) / 2;
-    int mid_y = (y1 + y2) / 2;
+    int mid_x = (fa->x + ch->x) / 2;
+    int mid_y = (fa->y + ch->y) / 2;
     lv_obj_set_pos(label, mid_x - lv_obj_get_width(label) / 2, mid_y - lv_obj_get_height(label) / 2);
-
-    if (label_out) *label_out = label;
-    return line;
+		
+		ch->father_label = label;
+    return;
 }
 
 // 更新节点连接（含中点标签更新），保留已编辑的标签文本
 void update_node_connections(Node *node) {
     if (!node) return;
 
-    // 删除所有子节点的连线和标签
-    for (int i = 0; i < node->child_count; i++) {
-        if (node->children[i]) {
-            // 保存旧标签文本（在删除前）
-            char saved_text[256] = "";
-            if (node->child_line_labels[i]) {
-                const char *old_text = lv_label_get_text(node->child_line_labels[i]);
-                if (old_text && strcmp(old_text, "...") != 0) {
-                    strncpy(saved_text, old_text, sizeof(saved_text) - 1);
-                }
-            }
+    for (Node *now = node->first_child; now != NULL; now = now->next_brother) {
+        now->points[0].x = node->x;
+        now->points[0].y = node->y;
+        lv_line_set_points(now->father_line, now->points, 2);
 
-            // 防止 editing_line_label 指向即将被删除的标签
-            if (editing_line_label && editing_line_label_node == node->children[i]) {
-                editing_line_label = NULL;
-                editing_line_label_node = NULL;
-            }			
-
-
-            // 删除原有连线
-            if (node->child_lines[i]) {
-                lv_obj_del(node->child_lines[i]);
-                node->child_lines[i] = NULL;
-            }
-            // 删除原有标签
-            if (node->child_line_labels[i]) {
-                lv_obj_del(node->child_line_labels[i]);
-                node->child_line_labels[i] = NULL;
-            }
-            // 生成新的与子节点的连线和标签，直接传入保存的文本
-            node->child_lines[i] = draw_connection(mindmap_container, node->x, node->y, node->children[i]->x, node->children[i]->y, &node->child_line_labels[i], saved_text[0] ? saved_text : NULL);
-
-            // 更新子节点的父连线和标签
-            if (node->children[i]->parent_line) {
-                node->children[i]->parent_line = node->child_lines[i];
-            }
-            node->children[i]->parent_line_label = node->child_line_labels[i];
-            if (node->child_line_labels[i]) {
-                lv_obj_add_event_cb(node->child_line_labels[i], mindmap_line_label_click_cb, LV_EVENT_CLICKED, node->children[i]);
-            }
+        // 更新正向标签位置
+        if (now->father_label) {
+            int mid_x = (now->points[0].x + now->points[1].x) / 2;
+            int mid_y = (now->points[0].y + now->points[1].y) / 2;
+            lv_obj_set_pos(now->father_label, mid_x - lv_obj_get_width(now->father_label) / 2, mid_y - lv_obj_get_height(now->father_label) / 2);
         }
     }
+		
+		if(node->father){
+			  node->points[1].x = node->x;
+        node->points[1].y = node->y;
+        lv_line_set_points(node->father_line, node->points, 2);
 
-    // 如果有父节点，删除原有连线和标签并生成新的
-    if (node->parent) {
-        for (int i = 0; i < node->parent->child_count; i++) {
-            if (node->parent->children[i] == node) {
-                // 保存旧标签文本（在删除前）
-                char saved_text[256] = "";
-                if (node->parent->child_line_labels[i]) {
-                    const char *old_text = lv_label_get_text(node->parent->child_line_labels[i]);
-                    if (old_text && strcmp(old_text, "...") != 0) {
-                        strncpy(saved_text, old_text, sizeof(saved_text) - 1);
-                    }
-                }
-
-                // 防止 editing_line_label 指向即将被删除的标签
-                if (editing_line_label && editing_line_label_node == node) {
-                    editing_line_label = NULL;
-                    editing_line_label_node = NULL;
-                }
-                // 删除原有连线
-                if (node->parent->child_lines[i]) {
-                    lv_obj_del(node->parent->child_lines[i]);
-                    node->parent->child_lines[i] = NULL;
-                }
-                // 删除原有标签
-                if (node->parent->child_line_labels[i]) {
-                    lv_obj_del(node->parent->child_line_labels[i]);
-                    node->parent->child_line_labels[i] = NULL;
-                }
-                // 生成新的与父节点的连线和标签，直接传入保存的文本
-                node->parent->child_lines[i] = draw_connection(mindmap_container, node->parent->x, node->parent->y, node->x, node->y, &node->parent->child_line_labels[i], saved_text[0] ? saved_text : NULL);
-
-                node->parent_line = node->parent->child_lines[i];
-                node->parent_line_label = node->parent->child_line_labels[i];
-                if (node->parent->child_line_labels[i]) {
-                    lv_obj_add_event_cb(node->parent->child_line_labels[i], mindmap_line_label_click_cb, LV_EVENT_CLICKED, node);
-                }
-                break;
-            }
+        // 更新正向标签位置
+        if (node->father_label) {
+            int mid_x = (node->points[0].x + node->points[1].x) / 2;
+            int mid_y = (node->points[0].y + node->points[1].y) / 2;
+            lv_obj_set_pos(node->father_label, mid_x - lv_obj_get_width(node->father_label) / 2, mid_y - lv_obj_get_height(node->father_label) / 2);
         }
-    }
+		}
 }
 
 // 递归刷新所有连线和标签的位置/角度（保留标签文本，不删除重建）
-void refresh_all_connection_positions(Node *node) {
+/*void refresh_all_connection_positions(Node *node) {
     if (!node) return;
 
     int scaled_line_width = (int)(2 * current_scale);
@@ -1321,10 +1279,10 @@ void refresh_all_connection_positions(Node *node) {
         lv_line_set_points(node->parent_line, parent_pts, 2);
         lv_obj_set_style_line_width(node->parent_line, scaled_line_width, 0);
 
-        if (node->parent_line_label) {
+        if (node->father_label) {
             int mid_x = (node->parent->x + node->x) / 2;
             int mid_y = (node->parent->y + node->y) / 2;
-            lv_obj_set_pos(node->parent_line_label, mid_x - lv_obj_get_width(node->parent_line_label) / 2, mid_y - lv_obj_get_height(node->parent_line_label) / 2);
+            lv_obj_set_pos(node->father_label, mid_x - lv_obj_get_width(node->father_label) / 2, mid_y - lv_obj_get_height(node->father_label) / 2);
         }
     }
 
@@ -1351,7 +1309,7 @@ void refresh_all_connection_positions(Node *node) {
     for (int i = 0; i < node->child_count; i++) {
         refresh_all_connection_positions(node->children[i]);
     }
-}
+}*/
 
 // 调整节点大小
 void adjust_node_size(Node *node) {
@@ -1363,9 +1321,9 @@ void adjust_node_size(Node *node) {
     
     // 计算新的宽度（最小宽度为NODE_WIDTH）
     int new_width = NODE_WIDTH;
-    if (text_length > 4) {
-        new_width = NODE_WIDTH + (text_length - 4) * 15;
-    }
+    //if (text_length > 4) {
+        new_width = NODE_WIDTH + (text_length - 9) * 9;
+    //}
     
     // 设置新的大小
     lv_obj_set_size(node->node, new_width, NODE_HEIGHT);
@@ -1374,14 +1332,14 @@ void adjust_node_size(Node *node) {
     lv_obj_set_pos(node->node, node->x - new_width/2, node->y - NODE_HEIGHT/2);
     
     // 调整子节点位置
-    adjust_child_positions(node);
-    
+    //adjust_child_positions(node);
+
     // 更新连接
     update_node_connections(node);
 }
 
 // 调整子节点位置
-void adjust_child_positions(Node *node) {
+/*void adjust_child_positions(Node *node) {
     if (!node) return;
     
     // 计算子节点的起始位置，考虑当前缩放比例
@@ -1397,7 +1355,7 @@ void adjust_child_positions(Node *node) {
             lv_obj_set_pos(child->node, child->x - lv_obj_get_width(child->node)/2, child->y - lv_obj_get_height(child->node)/2);
         }
     }
-}
+}*/
 
 // 创建节点
 Node *create_node(lv_obj_t *parent, int x, int y, const char *text, int level, Node *parent_node) {
@@ -1405,36 +1363,30 @@ Node *create_node(lv_obj_t *parent, int x, int y, const char *text, int level, N
     if (!node) return NULL;
     
     // 初始化节点
-    node->parent = parent_node;
+    node->father = parent_node;
     node->level = level;
     node->child_count = 0;
-    node->children_capacity = 10; // 初始容量为10
-    node->parent_line = NULL;
-    node->parent_line_label = NULL;
-    // 动态分配子节点数组
-    node->children = (Node **)sdram_malloc(node->children_capacity * sizeof(Node *));
-    node->child_lines = (lv_obj_t **)sdram_malloc(node->children_capacity * sizeof(lv_obj_t *));
-    node->child_line_labels = (lv_obj_t **)sdram_malloc(node->children_capacity * sizeof(lv_obj_t *));
-    // 初始化数组元素为NULL
-    for (int i = 0; i < node->children_capacity; i++) {
-        node->children[i] = NULL;
-        node->child_lines[i] = NULL;
-        node->child_line_labels[i] = NULL;
-    }
+    node->father_line = NULL;
+    node->father_label = NULL;
+    node->first_child = node->last_child = NULL;
+	  node->next_brother = NULL;
+	  if(node->father != NULL){
+			  if(node->father->first_child == NULL){
+					  node->father->first_child = node;
+					  node->father->last_child = node;
+				}else {
+					  node->father->last_child->next_brother = node;
+					  node->father->last_child = node;
+				}
+		}
     
     // 创建节点容器
     node->node = lv_obj_create(parent);
-    // 根据当前缩放比例设置节点大小
-    int scaled_width = (int)(NODE_WIDTH * current_scale);
-    int scaled_height = (int)(NODE_HEIGHT * current_scale);
-    lv_obj_set_size(node->node, scaled_width, scaled_height);
-    lv_obj_set_pos(node->node, x - scaled_width/2, y - scaled_height/2);
+    lv_obj_set_size(node->node, NODE_WIDTH, NODE_HEIGHT);
+    lv_obj_set_pos(node->node, x - NODE_WIDTH/2, y - NODE_HEIGHT/2);
     lv_obj_set_style_radius(node->node, 10, 0);
     lv_obj_set_style_bg_color(node->node, lv_color_hex(0xFFFFFF), 0);
-    // 根据当前缩放比例设置边框宽度
-    int scaled_border = (int)(2 * current_scale);
-    if (scaled_border < 1) scaled_border = 1;
-    lv_obj_set_style_border_width(node->node, scaled_border, 0);
+    lv_obj_set_style_border_width(node->node, 2, 0);
     lv_obj_set_style_border_color(node->node, lv_color_hex(0x000000), 0);
     
     // 创建标签
@@ -1519,10 +1471,6 @@ typedef struct {
 } BMPInfoHeader_nopack;
 
 
-uint8_t *bmp_buffer;
-lv_img_dsc_t bmp_show_struct;
-uint8_t *bmp_show_buffer;
-lv_obj_t *bmp_show;
 // 导出画布为BMP格式
 void export_canvas_cb(lv_event_t *e) {
     if (!mindmap_container) {
@@ -1676,6 +1624,8 @@ typedef struct {
 typedef struct {
     int32_t x;
     int32_t y;
+    int32_t width;          // 节点宽度
+    int32_t height;         // 节点高度
     int32_t level;
     int32_t child_count;
     int32_t text_len;
@@ -1705,6 +1655,8 @@ static void save_node_recursive(Node *node, FIL *file, uint32_t *node_count) {
     NodeData node_data;
     node_data.x = node->x;
     node_data.y = node->y;
+    node_data.width = node->width;
+    node_data.height = node->height;
     node_data.level = node->level;
     node_data.child_count = node->child_count;
 
@@ -1714,8 +1666,8 @@ static void save_node_recursive(Node *node, FIL *file, uint32_t *node_count) {
 
     // 父连线标签文本
     char line_label_text[256] = "...";
-    if (node->parent_line_label) {
-        const char *lt = lv_label_get_text(node->parent_line_label);
+    if (node->father_label) {
+        const char *lt = lv_label_get_text(node->father_label);
         if (lt) {
             strncpy(line_label_text, lt, 255);
             line_label_text[255] = '\0';
@@ -1728,10 +1680,8 @@ static void save_node_recursive(Node *node, FIL *file, uint32_t *node_count) {
     f_write(file, line_label_text, node_data.line_label_len, NULL);
 
     // 递归保存子节点
-    for (int i = 0; i < node->child_count; i++) {
-        if (node->children[i]) {
-            save_node_recursive(node->children[i], file, node_count);
-        }
+    for (Node *now = node->first_child; now != NULL; now = now->next_brother) {
+        save_node_recursive(now, file, node_count);
     }
 }
 
@@ -1762,7 +1712,7 @@ void save_project_cb(lv_event_t *e) {
     // 写入文件头
     ProjectHeader header;
     header.magic = 0x4D494E44; // "MIND"
-    header.version = 2;
+    header.version = 3;        // 版本3：添加 width/height 字段
     header.node_count = 0;
     header.image_count = 0;
     f_write(&file, &header, sizeof(ProjectHeader), NULL);
@@ -1853,9 +1803,24 @@ static void project_file_select_cb(lv_event_t *e) {
     }
 
     // 读取并重建节点
-    // 兼容版本1（无line_label_len、无图片信息）
+    // 兼容版本1（无line_label_len、无图片信息、无width/height）
+    // 兼容版本2（无width/height）
+    // 版本3（完整）
     bool is_v1 = (header.version == 1);
-    size_t node_data_size = is_v1 ? (sizeof(NodeData) - sizeof(int32_t)) : sizeof(NodeData);
+    bool is_v2 = (header.version == 2);
+    size_t node_data_size;
+    if (is_v1) {
+        node_data_size = sizeof(NodeData) - sizeof(int32_t) - sizeof(int32_t) - sizeof(int32_t); // 无 line_label_len, width, height
+    } else if (is_v2) {
+        node_data_size = sizeof(NodeData) - sizeof(int32_t) - sizeof(int32_t); // 无 width, height
+    } else {
+        node_data_size = sizeof(NodeData); // 完整结构
+    }
+
+    // 用 level 追踪数组重建父子关系：level_stack[lv] 记录 level=lv 的最近节点
+    #define MAX_NODE_LEVEL 32
+    Node *level_stack[MAX_NODE_LEVEL];
+    for (int s = 0; s < MAX_NODE_LEVEL; s++) level_stack[s] = NULL;
 
     for (uint32_t i = 0; i < header.node_count; i++) {
         NodeData node_data;
@@ -1892,50 +1857,43 @@ static void project_file_select_cb(lv_event_t *e) {
             }
         }
 
-        // 创建节点
+        // 创建节点并重建树形关系
+        // 利用 DFS 保存顺序：父节点是最近一个 level = node_data.level - 1 的节点
+        Node *parent_node = NULL;
+        if (i > 0 && node_data.level > 0) {
+            parent_node = level_stack[node_data.level - 1];
+        }
+
+        Node *new_node = create_node(mindmap_container, node_data.x, node_data.y, text, node_data.level, parent_node);
+
         if (i == 0) {
-            // 第一个节点是根节点
-            root_node = create_node(mindmap_container, node_data.x, node_data.y, text, node_data.level, NULL);
-        } else {
-            // 后续节点作为根节点的子节点
-            Node *new_node = create_node(mindmap_container, node_data.x, node_data.y, text, node_data.level, root_node);
+            root_node = new_node;
+        }
 
-            // 添加到父节点
-            if (root_node->child_count >= root_node->children_capacity) {
-                int new_capacity = root_node->children_capacity * 2;
-                Node **new_children = (Node **)sdram_malloc(new_capacity * sizeof(Node *));
-                lv_obj_t **new_child_lines = (lv_obj_t **)sdram_malloc(new_capacity * sizeof(lv_obj_t *));
-                lv_obj_t **new_child_line_labels = (lv_obj_t **)sdram_malloc(new_capacity * sizeof(lv_obj_t *));
-
-                for (int j = 0; j < root_node->child_count; j++) {
-                    new_children[j] = root_node->children[j];
-                    new_child_lines[j] = root_node->child_lines[j];
-                    new_child_line_labels[j] = root_node->child_line_labels[j];
-                }
-                for (int j = root_node->child_count; j < new_capacity; j++) {
-                    new_children[j] = NULL;
-                    new_child_lines[j] = NULL;
-                    new_child_line_labels[j] = NULL;
-                }
-
-                sdram_free(root_node->children);
-                sdram_free(root_node->child_lines);
-                sdram_free(root_node->child_line_labels);
-                root_node->children = new_children;
-                root_node->child_lines = new_child_lines;
-                root_node->child_line_labels = new_child_line_labels;
-                root_node->children_capacity = new_capacity;
+        // 为非根节点创建父连线
+        if (parent_node && new_node) {
+            draw_connection(parent_node, new_node);
+            // 恢复连线标签文本
+            if (new_node->father_label && line_label_text[0] != '\0') {
+                lv_label_set_text(new_node->father_label, line_label_text);
+                // 重新定位标签
+                int mid_x = (parent_node->x + new_node->x) / 2;
+                int mid_y = (parent_node->y + new_node->y) / 2;
+                lv_obj_set_pos(new_node->father_label,
+                    mid_x - lv_obj_get_width(new_node->father_label) / 2,
+                    mid_y - lv_obj_get_height(new_node->father_label) / 2);
             }
-
-            int index = root_node->child_count;
-            root_node->children[index] = new_node;
-            root_node->child_count++;
-            root_node->child_lines[index] = draw_connection(mindmap_container, root_node->x, root_node->y, new_node->x, new_node->y, &root_node->child_line_labels[index], line_label_text[0] ? line_label_text : NULL);
-            new_node->parent_line = root_node->child_lines[index];
-            new_node->parent_line_label = root_node->child_line_labels[index];
-            if (root_node->child_line_labels[index]) {
-                lv_obj_add_event_cb(root_node->child_line_labels[index], mindmap_line_label_click_cb, LV_EVENT_CLICKED, new_node);
+            // 为连线标签添加双击事件
+            if (new_node->father_label) {
+                lv_obj_add_event_cb(new_node->father_label, mindmap_line_label_click_cb, LV_EVENT_CLICKED, new_node);
+                // 【请勿删除】连线标签长按删除事件注册，暂未启用
+                //lv_obj_add_event_cb(new_node->father_label, mindmap_line_label_long_press_cb, LV_EVENT_LONG_PRESSED, new_node);
             }
+        }
+
+        // 更新 level 追踪栈
+        if (node_data.level >= 0 && node_data.level < MAX_NODE_LEVEL) {
+            level_stack[node_data.level] = new_node;
         }
     }
 
